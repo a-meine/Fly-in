@@ -1,0 +1,27 @@
+# Python bytecode and tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments and packaging artifacts
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+maze/build/
+
+# Local tests (the subject does not require them to be submitted)
+/tests/
+
+# Local planning, subject files, and redundant archives
+/plan_and_reports/
+*.pdf
+/Fly-in-en.subject.txt
+/maps.tar.gz
+*.zip

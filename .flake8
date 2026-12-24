@@ -1,0 +1,6 @@
+[flake8]
+extend-exclude =
+    .venv,
+    plan_and_reports,
+    build,
+    dist
