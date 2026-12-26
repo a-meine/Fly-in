@@ -1,10 +1,12 @@
 [project]
 name = "fly-in"
-version = "0.1.0"
+version = "3.1.0"
 description = "Capacity-aware multi-drone routing simulator"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+    "pygame>=2.5",
+]
 
 [dependency-groups]
 dev = [
