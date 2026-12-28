@@ -20,7 +20,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         prog="flyin",
         description="Coordinate drones with time-expanded integral max-flow.",
     )
-    parser.add_argument("mapfile", type=Path, help="Path to a v3.1 map file.")
+    parser.add_argument("mapfile", type=Path, help="Path to a map definition file.")
     parser.add_argument(
         "--visual",
         action="store_true",

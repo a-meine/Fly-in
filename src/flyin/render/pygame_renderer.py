@@ -67,7 +67,7 @@ class PygameRenderer:
         playing: bool = False,
         speed: float = 1.0,
     ) -> None:
-        """Render one frame to any surface; never open a window or block."""
+        """Render a synchronized transition between two turn snapshots."""
         if frame_index < 0 or frame_index >= len(self._frames):
             raise IndexError("replay frame is outside the schedule")
         progress = min(1.0, max(0.0, progress))
@@ -113,12 +113,17 @@ class PygameRenderer:
     def run(self) -> None:
         """Open the interactive window and process controls until quit."""
         pygame.display.init()
-        screen = pygame.display.set_mode((self._width, self._height))
+        # screen = pygame.display.set_mode((self._width, self._height))
+        flags = pygame.RESIZABLE
+        screen = pygame.display.set_mode(
+            (self._width, self._height),
+            flags,
+            )
         pygame.display.set_caption("Fly-in — coordinated drone replay")
         clock = pygame.time.Clock()
         frame_index = 0
         progress = 0.0
-        playing = True
+        playing = False
         speed = 1.0
         try:
             running = True
@@ -127,6 +132,10 @@ class PygameRenderer:
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         running = False
+                    elif event.type == pygame.VIDEORESIZE:
+                        self._width, self._height = event.size
+                        screen = pygame.display.set_mode(event.size, flags)
+                        self._positions = self._scale_positions()
                     elif event.type == pygame.KEYDOWN:
                         if event.key in (pygame.K_ESCAPE, pygame.K_q):
                             running = False
@@ -134,14 +143,21 @@ class PygameRenderer:
                             playing = not playing
                         elif event.key in (pygame.K_RIGHT, pygame.K_n):
                             playing = False
-                            frame_index = min(
-                                frame_index + 1, len(self._frames) - 1
-                            )
-                            progress = 0.0
+                            if progress < 1.0:
+                                if frame_index == 0:
+                                    frame_index = min(
+                                        1, len(self._frames) - 1
+                                    )
+                                progress = 1.0
+                            else:
+                                frame_index = min(
+                                    frame_index + 1, len(self._frames) - 1
+                                )
+                                progress = 1.0
                         elif event.key == pygame.K_LEFT:
                             playing = False
                             frame_index = max(0, frame_index - 1)
-                            progress = 0.0
+                            progress = 1.0
                         elif event.key in (pygame.K_r, pygame.K_HOME):
                             frame_index = 0
                             progress = 0.0
