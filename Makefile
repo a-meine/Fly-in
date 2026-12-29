@@ -2,8 +2,10 @@ SHELL := /bin/sh
 
 UV ?= uv
 MAP ?= maps/easy/01_linear_path.txt
+SMOKE_MAP ?= maps/easy/01_linear_path.txt
+SMOKE_IMAGE ?= /tmp/opencode/flyin-visual-smoke.png
 
-.PHONY: install run debug clean lint lint-strict
+.PHONY: install run debug clean lint lint-strict visual-smoke check
 
 install:
 	$(UV) sync --dev
@@ -27,3 +29,12 @@ lint:
 lint-strict:
 	$(UV) run flake8 .
 	$(UV) run mypy . --strict
+
+visual-smoke:
+	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+		PYGAME_HIDE_SUPPORT_PROMPT=1 $(UV) run python main.py \
+		$(SMOKE_MAP) --screenshot $(SMOKE_IMAGE)
+
+check: lint-strict
+	$(UV) run pytest -q
+	$(MAKE) visual-smoke

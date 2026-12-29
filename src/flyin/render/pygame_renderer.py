@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from collections import defaultdict
 from typing import DefaultDict, Dict, List, Tuple
 
@@ -32,6 +33,12 @@ class PygameRenderer:
     LINK: Color = (82, 96, 115)
     DRONE: Color = (245, 248, 255)
     TRANSIT: Color = (255, 190, 80)
+    CONTRAST_BACKGROUND: Color = (0, 0, 0)
+    CONTRAST_FOREGROUND: Color = (255, 255, 255)
+    CONTRAST_MUTED: Color = (220, 220, 220)
+    CONTRAST_LINK: Color = (180, 180, 180)
+    CONTRAST_DRONE: Color = (255, 255, 255)
+    CONTRAST_TRANSIT: Color = (255, 225, 0)
 
     def __init__(
         self,
@@ -39,6 +46,7 @@ class PygameRenderer:
         schedule: Schedule,
         width: int = 1200,
         height: int = 800,
+        high_contrast: bool = False,
     ) -> None:
         """Validate the schedule and prepare geometry without opening a window."""
         if width < 640 or height < 480:
@@ -48,6 +56,10 @@ class PygameRenderer:
         self._frames = ScheduleValidator(map_data).replay(schedule)
         self._width = width
         self._height = height
+        self._windowed_size = (width, height)
+        self._fullscreen = False
+        self._high_contrast = high_contrast
+        self._apply_palette()
         self._positions = self._scale_positions()
         if not pygame.font.get_init():
             pygame.font.init()
@@ -59,6 +71,38 @@ class PygameRenderer:
     def frame_count(self) -> int:
         """Return the number of snapshots, including the initial frame."""
         return len(self._frames)
+
+    @property
+    def high_contrast(self) -> bool:
+        """Return whether the high-contrast interface palette is active."""
+        return self._high_contrast
+
+    @property
+    def fullscreen(self) -> bool:
+        """Return the most recently applied display mode."""
+        return self._fullscreen
+
+    def toggle_high_contrast(self) -> None:
+        """Toggle interface colors without changing custom zone semantics."""
+        self._high_contrast = not self._high_contrast
+        self._apply_palette()
+
+    def _apply_palette(self) -> None:
+        """Apply only interface colors; zone colors retain their fallbacks."""
+        palette = type(self)
+        contrast = self._high_contrast
+        self.BACKGROUND = (
+            palette.CONTRAST_BACKGROUND if contrast else palette.BACKGROUND
+        )
+        self.FOREGROUND = (
+            palette.CONTRAST_FOREGROUND if contrast else palette.FOREGROUND
+        )
+        self.MUTED = palette.CONTRAST_MUTED if contrast else palette.MUTED
+        self.LINK = palette.CONTRAST_LINK if contrast else palette.LINK
+        self.DRONE = palette.CONTRAST_DRONE if contrast else palette.DRONE
+        self.TRANSIT = (
+            palette.CONTRAST_TRANSIT if contrast else palette.TRANSIT
+        )
 
     def draw(
         self,
@@ -112,14 +156,15 @@ class PygameRenderer:
         self._draw_controls(surface)
 
     def run(self) -> None:
-        """Open the interactive window and process controls until quit."""
+        """Open one interactive window and process replay/search controls."""
         pygame.display.init()
-        flags = pygame.RESIZABLE
-        screen = pygame.display.set_mode((self._width, self._height), flags)
-        pygame.display.set_caption("Fly-in — coordinated drone replay")
-        clock = pygame.time.Clock()
-        controller = ReplayController(self.frame_count)
         try:
+            screen = pygame.display.set_mode(
+                (self._width, self._height), pygame.RESIZABLE
+            )
+            pygame.display.set_caption("Fly-in — coordinated drone replay")
+            clock = pygame.time.Clock()
+            controller = ReplayController(self.frame_count)
             running = True
             while running:
                 elapsed = clock.tick(60) / 1000.0
@@ -127,12 +172,14 @@ class PygameRenderer:
                     if event.type == pygame.QUIT:
                         running = False
                     elif event.type == pygame.VIDEORESIZE:
-                        self._width, self._height = event.size
-                        screen = pygame.display.set_mode(event.size, flags)
-                        self._positions = self._scale_positions()
+                        screen = self._resize_display(screen, event.size)
                     elif event.type == pygame.KEYDOWN:
                         if event.key in (pygame.K_ESCAPE, pygame.K_q):
                             running = False
+                        elif event.key == pygame.K_F11:
+                            screen = self._toggle_fullscreen(screen)
+                        elif event.key == pygame.K_F2:
+                            self.toggle_high_contrast()
                         elif event.key == pygame.K_SPACE:
                             controller.toggle_playback()
                         elif event.key in (pygame.K_RIGHT, pygame.K_n):
@@ -161,28 +208,117 @@ class PygameRenderer:
         finally:
             pygame.display.quit()
 
+    def _resize_display(
+        self, screen: pygame.Surface, size: Tuple[int, int]
+    ) -> pygame.Surface:
+        """Apply VIDEORESIZE atomically and retain the old surface on failure."""
+        flags = pygame.RESIZABLE
+        if self._fullscreen:
+            flags |= pygame.FULLSCREEN
+        try:
+            resized = pygame.display.set_mode(size, flags)
+        except pygame.error as exc:
+            self._display_warning("resize", exc)
+            return screen
+        self._update_layout(size)
+        if not self._fullscreen:
+            self._windowed_size = (self._width, self._height)
+        return resized
+
+    def _toggle_fullscreen(self, screen: pygame.Surface) -> pygame.Surface:
+        """Toggle fullscreen in the same event loop, preserving graph geometry."""
+        entering = not self._fullscreen
+        if entering:
+            self._windowed_size = (self._width, self._height)
+        size = (0, 0) if entering else self._windowed_size
+        flags = pygame.RESIZABLE | (pygame.FULLSCREEN if entering else 0)
+        try:
+            changed = pygame.display.set_mode(size, flags)
+        except pygame.error as exc:
+            self._display_warning("fullscreen toggle", exc)
+            return screen
+        self._fullscreen = entering
+        applied_size = changed.get_size() if entering else size
+        self._update_layout(applied_size)
+        return changed
+
+    def _update_layout(self, size: Tuple[int, int]) -> None:
+        """Recompute every zone center for a newly applied display size."""
+        self._width, self._height = size
+        self._positions = self._scale_positions()
+
+    @staticmethod
+    def _display_warning(action: str, error: pygame.error) -> None:
+        """Keep SDL diagnostics off protocol stdout and continue the replay."""
+        print(f"visualization warning: {action} failed: {error}", file=sys.stderr)
+
     def _scale_positions(self) -> Dict[str, Point]:
-        """Scale coordinates with preserved aspect ratio and safe margins."""
+        """Scale coordinates and spread duplicates within safe margins."""
         xs = [zone.x for zone in self._map.zones]
         ys = [zone.y for zone in self._map.zones]
         minimum_x, maximum_x = min(xs), max(xs)
         minimum_y, maximum_y = min(ys), max(ys)
-        available_width = self._width - 180.0
-        available_height = self._height - 230.0
+        map_width = self._width
+        margin_x = min(90.0, max(8.0, map_width * 0.08))
+        margin_top = min(105.0, max(24.0, self._height * 0.15))
+        margin_bottom = min(125.0, max(24.0, self._height * 0.15))
+        available_width = max(1.0, map_width - 2 * margin_x)
+        available_height = max(
+            1.0, self._height - margin_top - margin_bottom
+        )
         span_x = max(1, maximum_x - minimum_x)
         span_y = max(1, maximum_y - minimum_y)
         scale = min(available_width / span_x, available_height / span_y)
         used_width = (maximum_x - minimum_x) * scale
         used_height = (maximum_y - minimum_y) * scale
-        left = (self._width - used_width) / 2.0
-        top = 105.0 + (available_height - used_height) / 2.0
-        return {
-            zone.name: (
-                left + (zone.x - minimum_x) * scale,
-                top + (maximum_y - zone.y) * scale,
+        left = margin_x + (available_width - used_width) / 2.0
+        top = margin_top + (available_height - used_height) / 2.0
+
+        groups: DefaultDict[Tuple[int, int], List[Zone]] = defaultdict(list)
+        for zone in self._map.zones:
+            groups[(zone.x, zone.y)].append(zone)
+        positions: Dict[str, Point] = {}
+        for (x, y), zones in groups.items():
+            center = (
+                left + (x - minimum_x) * scale,
+                top + (maximum_y - y) * scale,
             )
-            for zone in self._map.zones
-        }
+            for index, zone in enumerate(
+                sorted(zones, key=lambda candidate: candidate.name)
+            ):
+                positions[zone.name] = self._spread_position(
+                    center, index, len(zones)
+                )
+        return positions
+
+    def _spread_position(self, center: Point, index: int, count: int) -> Point:
+        """Separate coincident zones deterministically without leaving the window."""
+        if count <= 1:
+            return self._clamp_to_window(center)
+        ring = 1 + index // 8
+        radius = min(
+            32.0, max(8.0, min(self._width, self._height) * 0.06)
+        )
+        angle = -math.pi / 2 + index * (2 * math.pi / min(count, 8))
+        spread = (
+            center[0] + math.cos(angle) * radius * ring,
+            center[1] + math.sin(angle) * radius * ring,
+        )
+        return self._clamp_to_window(spread)
+
+    def _clamp_to_window(self, point: Point) -> Point:
+        """Keep a zone center inside the current window when space permits."""
+        padding = 24.0
+        map_width = self._width
+        if map_width >= 2 * padding:
+            x = min(max(point[0], padding), map_width - padding)
+        else:
+            x = map_width / 2.0
+        if self._height >= 2 * padding:
+            y = min(max(point[1], padding), self._height - padding)
+        else:
+            y = self._height / 2.0
+        return x, y
 
     def _draw_title(
         self,
@@ -318,10 +454,12 @@ class PygameRenderer:
         )
 
     def _draw_controls(self, surface: pygame.Surface) -> None:
-        """Render concise, discoverable keyboard controls."""
-        controls = (
-            "SPACE play/pause   →/N step   ← back   R restart   "
-            "+/- speed   Q/ESC quit"
+        """Render concise, discoverable replay and display keyboard controls."""
+        replay = (
+            "SPACE play/pause   →/N step   ← back   R restart   +/- speed"
         )
-        label = self._font.render(controls, True, self.MUTED)
-        surface.blit(label, (24, self._height - 38))
+        display = "F2 contrast   F11 fullscreen   PgUp/PgDn search   Q/ESC quit"
+        replay_label = self._small_font.render(replay, True, self.MUTED)
+        display_label = self._small_font.render(display, True, self.MUTED)
+        surface.blit(replay_label, (24, self._height - 54))
+        surface.blit(display_label, (24, self._height - 31))
