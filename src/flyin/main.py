@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
 from .parser import ParseError, parse_map, parse_stream
 from .pathfinding.errors import PathError
-from .pathfinding.flow_router import FlowRouter, TraceEvent
+from .pathfinding.flow_router import FlowRouter
 from .simulation.engine import SimulationEngine
 from .simulation.validator import ScheduleValidationError, ScheduleValidator
 
@@ -32,17 +31,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Open the interactive Pygame replay after printing the schedule.",
     )
-    parser.add_argument(
-        "--screenshot",
-        type=Path,
-        metavar="PATH",
-        help="Write the completed replay frame to PATH as a headless PNG.",
-    )
-    parser.add_argument(
-        "--trace",
-        action="store_true",
-        help="Write one JSON object per search event to stderr.",
-    )
+
     parser.add_argument(
         "--high-contrast",
         action="store_true",
@@ -58,14 +47,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         metavar="SECONDS",
-        help="Exact-search seconds (default: scale to map complexity).",
+        help="Exact-search seconds (default: 30).",
     )
     parser.add_argument(
         "--node-limit",
         type=int,
         default=None,
         metavar="COUNT",
-        help="Maximum time-expanded nodes (default: scale to map complexity).",
+        help="Maximum time-expanded nodes (default: 250000).",
     )
     parser.add_argument(
         "--no-optimize",
@@ -78,30 +67,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def _validate_args(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> None:
-    """Reject conflicting diagnostic output modes."""
+    """Validate the single-map argument."""
     if args.mapfile is None:
         parser.error("the following arguments are required: mapfile")
-    if args.trace and args.metrics:
-        parser.error("--trace cannot be combined with --metrics on stderr")
-
-
-def _write_trace_event(event: TraceEvent) -> None:
-    """Emit one self-contained JSON object without touching protocol stdout."""
-    payload = {
-        "kind": event.kind,
-        "timestamp": event.timestamp,
-        "data": dict(event.data),
-    }
-    print(
-        json.dumps(payload, ensure_ascii=False, sort_keys=True),
-        file=sys.stderr,
-        flush=True,
-    )
 
 
 def _run_single(args: argparse.Namespace) -> int:
     """Parse, route, validate, print, and optionally visualize one map."""
-    trace = _write_trace_event if args.trace else None
     try:
         if str(args.mapfile) == "-":
             map_data = parse_stream(sys.stdin)
@@ -111,7 +83,6 @@ def _run_single(args: argparse.Namespace) -> int:
             time_budget=args.time_budget,
             node_limit=args.node_limit,
             optimize=not args.no_optimize,
-            trace=trace,
         )
         engine = SimulationEngine(map_data, router=router)
         result = engine.solve()
@@ -137,22 +108,7 @@ def _run_single(args: argparse.Namespace) -> int:
             f"elapsed={result.elapsed_seconds:.6f}s",
             file=sys.stderr,
         )
-    if args.screenshot is not None:
-        try:
-            from .render.screenshot import ScreenshotError, write_screenshot
-        except ImportError as exc:
-            print(f"screenshot error: {exc}", file=sys.stderr)
-            return 4
-        try:
-            write_screenshot(
-                map_data,
-                result.schedule,
-                args.screenshot,
-                high_contrast=args.high_contrast,
-            )
-        except ScreenshotError as exc:
-            print(f"screenshot error: {exc}", file=sys.stderr)
-            return 4
+
     if args.visual:
         try:
             import pygame
