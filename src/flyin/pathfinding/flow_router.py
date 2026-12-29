@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 from ..model import Graph, Map, Zone, ZoneType
 from ..simulation.schedule import Schedule
@@ -41,6 +41,9 @@ class _Attempt:
 class FlowRouter:
     """Find a minimum feasible horizon, with safe deterministic fallback."""
 
+    DEFAULT_TIME_BUDGET = 30.0
+    DEFAULT_NODE_LIMIT = 250_000
+
     def __init__(
         self,
         time_budget: Optional[float] = None,
@@ -67,7 +70,16 @@ class FlowRouter:
         distance = self._path_distance(path)
         serial = self._serial_schedule(map_data, graph, path, distance)
         validator.validate(serial)
-        time_budget, node_limit = self._budgets()
+        time_budget = (
+            self._time_budget
+            if self._time_budget is not None
+            else self.DEFAULT_TIME_BUDGET
+        )
+        node_limit = (
+            self._node_limit
+            if self._node_limit is not None
+            else self.DEFAULT_NODE_LIMIT
+        )
         deadline = started + time_budget
         bounds = CapacityCutLowerBound(map_data).compute(distance)
         best = serial
@@ -165,14 +177,6 @@ class FlowRouter:
                     ScheduleValidationError,
                 ):
                     pass
-            else:
-                pass
-        elif self._optimize and (used_flow or lower == upper):
-            pass
-
-        if not optimal:
-            pass
-
         validator.validate(best)
         result = RoutingResult(
             schedule=best,
@@ -185,12 +189,6 @@ class FlowRouter:
             throughput_bound=bounds.throughput_bound,
         )
         return result
-
-    def _budgets(self) -> Tuple[float, int]:
-        """Return fixed defaults unless explicit values override them."""
-        time_budget = 30.0 if self._time_budget is None else self._time_budget
-        node_limit = 250_000 if self._node_limit is None else self._node_limit
-        return time_budget, node_limit
 
     def _attempt(
         self,

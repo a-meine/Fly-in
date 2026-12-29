@@ -56,10 +56,19 @@ class _PendingTransit:
     departure_turn: int
 
 
-class _TimeExpandedBuilder:
-    """Append semantic time layers without owning mutable residual state."""
+class TimeExpandedNetwork:
+    """A fixed-horizon single-commodity flow model of all drone movements.
 
-    def __init__(self, map_data: Map) -> None:
+    Zone ``in -> out`` edges enforce post-turn occupancy. Each connection and
+    turn has one shared bottleneck for both directions. Restricted crossings
+    leave that bottleneck after their start turn, enter an explicit transit
+    node, and have exactly one forced arrival arc on the following turn.
+    """
+
+    def __init__(self, map_data: Map, horizon: int) -> None:
+        """Build all states and arcs for turns ``1 .. horizon``."""
+        if horizon <= 0:
+            raise ValueError("horizon must be positive")
         self.map_data = map_data
         self.horizon = 0
         self.source = 0
@@ -73,6 +82,8 @@ class _TimeExpandedBuilder:
         self._pending_transits: List[_PendingTransit] = []
         self._restricted_directions = self._count_restricted_directions()
         self._build_initial_layer()
+        self.expand(horizon)
+        self._initialize_snapshot(horizon)
 
     def _count_restricted_directions(self) -> int:
         restricted_directions = 0
@@ -90,7 +101,7 @@ class _TimeExpandedBuilder:
             )
         return restricted_directions
 
-    def node_count(self, horizon: int) -> int:
+    def _expected_node_count(self, horizon: int) -> int:
         """Return the exact compact snapshot size for *horizon*."""
         if horizon <= 0:
             raise ValueError("horizon must be positive")
@@ -249,49 +260,26 @@ class _TimeExpandedBuilder:
         """Count the contiguous source/sink and layer-prefix vertices."""
         return 2 + sum(self._layer_node_counts[: horizon + 1])
 
-
-class TimeExpandedNetwork:
-    """A fixed-horizon single-commodity flow model of all drone movements.
-
-    Zone ``in -> out`` edges enforce post-turn occupancy. Each connection and
-    turn has one shared bottleneck for both directions. Restricted crossings
-    leave that bottleneck after their start turn, enter an explicit transit
-    node, and have exactly one forced arrival arc on the following turn.
-    """
-
-    def __init__(self, map_data: Map, horizon: int) -> None:
-        """Build all states and arcs for turns ``1 .. horizon``."""
-        if horizon <= 0:
-            raise ValueError("horizon must be positive")
-        builder = _TimeExpandedBuilder(map_data)
-        builder.expand(horizon)
-        self._initialize_snapshot(builder, horizon)
-
-    def _initialize_snapshot(
-        self, builder: _TimeExpandedBuilder, horizon: int
-    ) -> None:
+    def _initialize_snapshot(self, horizon: int) -> None:
         """Materialize independent residual edges with exact arc reservations."""
-        self.map_data = builder.map_data
         self.horizon = horizon
-        self.source = builder.source
-        self.sink = builder.sink
-        node_count = builder.snapshot_node_count(horizon)
-        if node_count != builder.node_count(horizon):
+        node_count = self.snapshot_node_count(horizon)
+        if node_count != self._expected_node_count(horizon):
             raise RuntimeError("time-expanded node pre-count was inconsistent")
 
         self.states = {
             node: state
-            for node, state in builder.states.items()
+            for node, state in self.states.items()
             if node < node_count
         }
         self.zone_in = {
             key: node
-            for key, node in builder.zone_in.items()
+            for key, node in self.zone_in.items()
             if key[1] <= horizon
         }
         self.zone_out = {
             key: node
-            for key, node in builder.zone_out.items()
+            for key, node in self.zone_out.items()
             if key[1] <= horizon
         }
         self._connections: Dict[Tuple[str, str], Connection] = {}
@@ -301,7 +289,7 @@ class TimeExpandedNetwork:
             self._connections[(first, second)] = connection
             self._connections[(second, first)] = connection
 
-        arcs = builder.arcs_through(horizon)
+        arcs = self.arcs_through(horizon)
         adjacency_sizes = [0] * node_count
         for arc in arcs:
             if arc.source >= node_count or arc.target >= node_count:
