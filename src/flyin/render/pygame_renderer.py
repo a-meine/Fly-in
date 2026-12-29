@@ -17,6 +17,7 @@ from ..simulation.validator import (  # noqa: E402
     ScheduleValidator,
     TurnSnapshot,
 )
+from .replay_controller import ReplayController  # noqa: E402
 
 Point = Tuple[float, float]
 Color = Tuple[int, int, int]
@@ -113,18 +114,11 @@ class PygameRenderer:
     def run(self) -> None:
         """Open the interactive window and process controls until quit."""
         pygame.display.init()
-        # screen = pygame.display.set_mode((self._width, self._height))
         flags = pygame.RESIZABLE
-        screen = pygame.display.set_mode(
-            (self._width, self._height),
-            flags,
-            )
+        screen = pygame.display.set_mode((self._width, self._height), flags)
         pygame.display.set_caption("Fly-in — coordinated drone replay")
         clock = pygame.time.Clock()
-        frame_index = 0
-        progress = 0.0
-        playing = False
-        speed = 1.0
+        controller = ReplayController(self.frame_count)
         try:
             running = True
             while running:
@@ -140,45 +134,29 @@ class PygameRenderer:
                         if event.key in (pygame.K_ESCAPE, pygame.K_q):
                             running = False
                         elif event.key == pygame.K_SPACE:
-                            playing = not playing
+                            controller.toggle_playback()
                         elif event.key in (pygame.K_RIGHT, pygame.K_n):
-                            playing = False
-                            if progress < 1.0:
-                                if frame_index == 0:
-                                    frame_index = min(
-                                        1, len(self._frames) - 1
-                                    )
-                                progress = 1.0
-                            else:
-                                frame_index = min(
-                                    frame_index + 1, len(self._frames) - 1
-                                )
-                                progress = 1.0
+                            controller.step_forward()
                         elif event.key == pygame.K_LEFT:
-                            playing = False
-                            frame_index = max(0, frame_index - 1)
-                            progress = 1.0
+                            controller.step_backward()
                         elif event.key in (pygame.K_r, pygame.K_HOME):
-                            frame_index = 0
-                            progress = 0.0
+                            controller.restart()
                         elif event.key in (
                             pygame.K_EQUALS,
                             pygame.K_PLUS,
                             pygame.K_KP_PLUS,
                         ):
-                            speed = min(8.0, speed * 2.0)
+                            controller.increase_speed()
                         elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
-                            speed = max(0.25, speed / 2.0)
-                if playing:
-                    progress += elapsed * speed
-                    if progress >= 1.0:
-                        if frame_index < len(self._frames) - 1:
-                            frame_index += 1
-                            progress = 0.0
-                        else:
-                            progress = 1.0
-                            playing = False
-                self.draw(screen, frame_index, progress, playing, speed)
+                            controller.decrease_speed()
+                controller.advance(elapsed)
+                self.draw(
+                    screen,
+                    controller.frame_index,
+                    controller.progress,
+                    controller.playing,
+                    controller.speed,
+                )
                 pygame.display.flip()
         finally:
             pygame.display.quit()
