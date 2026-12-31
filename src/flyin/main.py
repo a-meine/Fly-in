@@ -93,9 +93,12 @@ def _run_single(args: argparse.Namespace) -> int:
     except (OSError, ParseError) as exc:
         print(f"input error: {exc}", file=sys.stderr)
         return 1
-    except (PathError, ScheduleValidationError) as exc:
+    except PathError as exc:
         print(f"routing error: {exc}", file=sys.stderr)
         return 3
+    except ScheduleValidationError as exc:
+        print(f"validation error: {exc}", file=sys.stderr)
+        return 5
 
     if args.metrics:
         print(
