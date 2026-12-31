@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, TextIO, Tuple
 
 from ..model import Connection, Map, Zone, ZoneType
 from .errors import ParseError
@@ -212,8 +212,21 @@ class MapParser:
     """Parse map files using a fresh builder for each invocation."""
 
     def parse(self, path: Path) -> Map:
-        """Read, parse, and validate a map file."""
-        lines = self._read_lines(path)
+        """Read, parse, and validate a UTF-8 map file."""
+        with path.open("r", encoding="utf-8") as handle:
+            return self.parse_stream(handle)
+
+    def parse_stream(self, stream: TextIO) -> Map:
+        """Parse a text stream without closing it or changing line numbers."""
+        return self._parse_lines(stream)
+
+    def parse_text(self, text: str) -> Map:
+        """Parse map source held in memory."""
+        return self._parse_lines(text.splitlines(keepends=True))
+
+    def _parse_lines(self, raw_lines: Iterable[str]) -> Map:
+        """Build a map from physical source lines."""
+        lines = self._read_lines(raw_lines)
         if not lines:
             raise ParseError(
                 "expected first line: nb_drones: <positive_integer>", 1
@@ -256,10 +269,8 @@ class MapParser:
         return builder.build()
 
     @staticmethod
-    def _read_lines(path: Path) -> List[Tuple[int, str]]:
-        """Read meaningful lines while preserving original line numbers."""
-        with path.open("r", encoding="utf-8") as handle:
-            raw_lines = handle.readlines()
+    def _read_lines(raw_lines: Iterable[str]) -> List[Tuple[int, str]]:
+        """Select meaningful lines while preserving original line numbers."""
         lines: List[Tuple[int, str]] = []
         for line_number, raw_line in enumerate(raw_lines, start=1):
             cleaned = strip_comment(raw_line).strip()
@@ -271,3 +282,13 @@ class MapParser:
 def parse_map(path: Path) -> Map:
     """Parse a map file into a validated domain model."""
     return MapParser().parse(path)
+
+
+def parse_stream(stream: TextIO) -> Map:
+    """Parse an open map text stream without taking ownership of it."""
+    return MapParser().parse_stream(stream)
+
+
+def parse_text(text: str) -> Map:
+    """Parse in-memory map source into a validated domain model."""
+    return MapParser().parse_text(text)
