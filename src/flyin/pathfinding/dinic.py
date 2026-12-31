@@ -6,7 +6,16 @@ import heapq
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, List, Optional, Tuple
+from typing import (
+    Deque,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+    overload,
+)
 
 from .errors import RoutingTimeoutError
 
@@ -27,14 +36,82 @@ class FlowEdge:
         return self.original_capacity - self.capacity
 
 
+class _ResidualArcs(Sequence[FlowEdge]):
+    """A small sequence with optional exact backing-storage reservation."""
+
+    __slots__ = ("_storage", "_size")
+
+    def __init__(self, reserved: int = 0) -> None:
+        if reserved < 0:
+            raise ValueError("reserved arc counts cannot be negative")
+        self._storage: List[Optional[FlowEdge]] = [None] * reserved
+        self._size = 0
+
+    def __len__(self) -> int:
+        return self._size
+
+    @property
+    def reserved(self) -> int:
+        """Return backing slots, exposed for allocation diagnostics."""
+        return len(self._storage)
+
+    @overload
+    def __getitem__(self, index: int) -> FlowEdge:
+        ...
+
+    @overload
+    def __getitem__(self, index: slice) -> List[FlowEdge]:
+        ...
+
+    def __getitem__(
+        self, index: Union[int, slice]
+    ) -> Union[FlowEdge, List[FlowEdge]]:
+        if isinstance(index, slice):
+            return list(self)[index]
+        if index < 0:
+            index += self._size
+        if index < 0 or index >= self._size:
+            raise IndexError("residual arc index out of range")
+        edge = self._storage[index]
+        if edge is None:  # pragma: no cover - guarded by the logical size
+            raise RuntimeError("unset residual arc storage")
+        return edge
+
+    def __iter__(self) -> Iterator[FlowEdge]:
+        for index in range(self._size):
+            edge = self._storage[index]
+            if edge is None:  # pragma: no cover - guarded by the logical size
+                raise RuntimeError("unset residual arc storage")
+            yield edge
+
+    def append(self, edge: FlowEdge) -> None:
+        """Append without reallocating while the reservation has spare slots."""
+        if self._size == len(self._storage):
+            self._storage.append(edge)
+        else:
+            self._storage[self._size] = edge
+        self._size += 1
+
+
 class Dinic:
     """Dinic's level-graph algorithm for integer-capacity networks."""
 
-    def __init__(self, node_count: int) -> None:
-        """Create fixed-size residual adjacency lists."""
+    def __init__(
+        self,
+        node_count: int,
+        adjacency_sizes: Optional[Sequence[int]] = None,
+    ) -> None:
+        """Create fixed-size adjacency, optionally reserving every arc slot."""
         if node_count <= 0:
             raise ValueError("node_count must be positive")
-        self.graph: List[List[FlowEdge]] = [[] for _ in range(node_count)]
+        if adjacency_sizes is not None and len(adjacency_sizes) != node_count:
+            raise ValueError("adjacency sizes must match the node count")
+        sizes = (
+            [0] * node_count if adjacency_sizes is None else adjacency_sizes
+        )
+        self.graph: List[_ResidualArcs] = [
+            _ResidualArcs(size) for size in sizes
+        ]
         self._levels: List[int] = [-1] * node_count
 
     @property
