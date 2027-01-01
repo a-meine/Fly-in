@@ -1,6 +1,6 @@
 [project]
 name = "fly-in"
-version = "3.1.0"
+version = "1.0.0"
 description = "Capacity-aware multi-drone routing simulator"
 readme = "README.md"
 requires-python = ">=3.10"

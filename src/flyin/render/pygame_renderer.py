@@ -458,7 +458,7 @@ class PygameRenderer:
         replay = (
             "SPACE play/pause   →/N step   ← back   R restart   +/- speed"
         )
-        display = "F2 contrast   F11 fullscreen   PgUp/PgDn search   Q/ESC quit"
+        display = "F2 contrast   F11 fullscreen   Q/ESC quit"
         replay_label = self._small_font.render(replay, True, self.MUTED)
         display_label = self._small_font.render(display, True, self.MUTED)
         surface.blit(replay_label, (24, self._height - 54))

@@ -1,4 +1,4 @@
-"""CLI for clean protocol output, metrics, tracing, and visualization."""
+"""CLI for clean protocol output, metrics, and visualization."""
 
 from __future__ import annotations
 
