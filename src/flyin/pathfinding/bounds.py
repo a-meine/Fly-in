@@ -32,6 +32,11 @@ class CapacityCutLowerBound:
     """
 
     def __init__(self, map_data: Map) -> None:
+        """Index bidirectional map connections for capacity-cut analysis.
+
+        Args:
+            map_data: The validated map to analyze.
+        """
         self._map = map_data
         self._adjacency: Dict[str, List[Tuple[Zone, Connection]]] = {
             zone.name: [] for zone in map_data.zones
@@ -72,6 +77,7 @@ class CapacityCutLowerBound:
         )
 
     def _distances_from_start(self) -> Dict[str, int]:
+        """Return minimum entry-cost distances from start to each reachable zone."""
         start = self._map.start_zone.name
         distances = {start: 0}
         heap: List[Tuple[int, str]] = [(0, start)]
@@ -92,6 +98,7 @@ class CapacityCutLowerBound:
         return distances
 
     def _distances_to_end(self) -> Dict[str, int]:
+        """Return minimum entry-cost distances from every zone to the end zone."""
         end = self._map.end_zone.name
         distances = {end: 0}
         heap: List[Tuple[int, str]] = [(0, end)]
@@ -120,6 +127,16 @@ class CapacityCutLowerBound:
         from_start: Dict[str, int],
         to_end: Dict[str, int],
     ) -> int:
+        """Return the lower bound imposed by a start-side capacity cut.
+
+        Args:
+            side: Zones on the start side of the cut.
+            from_start: Distances from start to each zone.
+            to_end: Distances from each zone to the end.
+
+        Returns:
+            The cut's admissible lower bound on the makespan.
+        """
         arcs = self._crossing_arcs(side, inside_sources=True)
         return self._cut_bound(arcs, from_start, to_end)
 
@@ -129,12 +146,32 @@ class CapacityCutLowerBound:
         from_start: Dict[str, int],
         to_end: Dict[str, int],
     ) -> int:
+        """Return the lower bound imposed by an end-side capacity cut.
+
+        Args:
+            side: Zones on the end side of the cut.
+            from_start: Distances from start to each zone.
+            to_end: Distances from each zone to the end.
+
+        Returns:
+            The cut's admissible lower bound on the makespan.
+        """
         arcs = self._crossing_arcs(side, inside_sources=False)
         return self._cut_bound(arcs, from_start, to_end)
 
     def _crossing_arcs(
         self, side: Set[str], inside_sources: bool
     ) -> List[Tuple[Zone, Zone, int]]:
+        """Return directed arcs crossing a zone subset, with their capacities.
+
+        Args:
+            side: Set of zone names on one side of the cut.
+            inside_sources: Whether to select arcs leaving the subset; otherwise,
+                select arcs entering it.
+
+        Returns:
+            Tuples of source zone, target zone, and link capacity.
+        """
         arcs: List[Tuple[Zone, Zone, int]] = []
         for connection in self._map.connections:
             directions = (
@@ -157,6 +194,16 @@ class CapacityCutLowerBound:
         from_start: Dict[str, int],
         to_end: Dict[str, int],
     ) -> int:
+        """Compute the makespan lower bound imposed by crossing arcs.
+
+        Args:
+            arcs: Directed arcs crossing a capacity cut.
+            from_start: Distances from start to each zone.
+            to_end: Distances from each zone to the end.
+
+        Returns:
+            The lower bound in turns, or zero when the cut has no capacity.
+        """
         capacity = 0
         earliest_departure = 2**63 - 1
         shortest_suffix = 2**63 - 1

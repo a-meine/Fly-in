@@ -42,12 +42,18 @@ class _ResidualArcs(Sequence[FlowEdge]):
     __slots__ = ("_storage", "_size")
 
     def __init__(self, reserved: int = 0) -> None:
+        """Reserve arc storage and reject negative reservation sizes.
+
+        Args:
+            reserved: Number of residual arc slots to preallocate.
+        """
         if reserved < 0:
             raise ValueError("reserved arc counts cannot be negative")
         self._storage: List[Optional[FlowEdge]] = [None] * reserved
         self._size = 0
 
     def __len__(self) -> int:
+        """Return the number of residual arcs currently stored."""
         return self._size
 
     @property
@@ -57,15 +63,28 @@ class _ResidualArcs(Sequence[FlowEdge]):
 
     @overload
     def __getitem__(self, index: int) -> FlowEdge:
+        """Return one residual arc by integer index."""
         ...
 
     @overload
     def __getitem__(self, index: slice) -> List[FlowEdge]:
+        """Return a list of residual arcs selected by a slice."""
         ...
 
     def __getitem__(
         self, index: Union[int, slice]
     ) -> Union[FlowEdge, List[FlowEdge]]:
+        """Return one arc by index or a list for a slice.
+
+        Args:
+            index: Arc index or slice to retrieve.
+
+        Returns:
+            The selected arc or list of arcs.
+
+        Raises:
+            IndexError: If the index is outside the stored arc range.
+        """
         if isinstance(index, slice):
             return list(self)[index]
         if index < 0:
@@ -78,6 +97,7 @@ class _ResidualArcs(Sequence[FlowEdge]):
         return edge
 
     def __iter__(self) -> Iterator[FlowEdge]:
+        """Yield residual arcs in insertion order."""
         for index in range(self._size):
             edge = self._storage[index]
             if edge is None:  # pragma: no cover - guarded by the logical size

@@ -86,6 +86,14 @@ class TimeExpandedNetwork:
         self._initialize_snapshot(horizon)
 
     def _count_restricted_directions(self) -> int:
+        """Count directed connections entering restricted destinations.
+
+        The end zone is excluded because it terminates delivery rather than
+        requiring a separate transit state.
+
+        Returns:
+            Number of restricted source-to-destination directions.
+        """
         restricted_directions = 0
         for connection in self.map_data.connections:
             directions = (
@@ -113,6 +121,14 @@ class TimeExpandedNetwork:
         )
 
     def _new_node(self, state: Optional[NodeState] = None) -> int:
+        """Allocate a residual node and record optional metadata.
+
+        Args:
+            state: Optional zone or transit metadata for the node.
+
+        Returns:
+            The next available integer node identifier.
+        """
         node = self._next_node
         self._next_node += 1
         self._layer_node_counts[-1] += 1
@@ -127,9 +143,18 @@ class TimeExpandedNetwork:
         capacity: int,
         cost: _ArcCost = 0,
     ) -> None:
+        """Append an immutable arc template with capacity and cost.
+
+        Args:
+            source: Source node identifier.
+            target: Target node identifier.
+            capacity: Number of drones allowed to traverse the arc.
+            cost: Duration and priority-penalty encoding for the arc.
+        """
         self._arc_layers[-1].append(_Arc(source, target, capacity, cost))
 
     def _build_initial_layer(self) -> None:
+        """Create turn-zero zone states and connect the source to start."""
         for zone in self.map_data.zones:
             self._add_zone_layer(zone, 0)
         self._add_edge(
@@ -139,6 +164,12 @@ class TimeExpandedNetwork:
         )
 
     def _add_zone_layer(self, zone: Zone, turn: int) -> None:
+        """Create a zone's in/out states and occupancy arc for a turn.
+
+        Args:
+            zone: Zone to duplicate at this time step.
+            turn: Turn index for the new zone-time states.
+        """
         incoming = self._new_node(
             NodeState(NodeKind.ZONE_IN, turn, zone=zone)
         )
@@ -224,6 +255,11 @@ class TimeExpandedNetwork:
                 )
 
     def _complete_transit(self, pending: _PendingTransit) -> None:
+        """Add a no-wait restricted transit node and forced arrival arc.
+
+        Args:
+            pending: Restricted departure awaiting its next-turn arrival.
+        """
         arrival_turn = pending.departure_turn + 1
         transit = self._new_node(
             NodeState(
@@ -313,6 +349,14 @@ class TimeExpandedNetwork:
             )
 
     def _materialized_cost(self, encoded: _ArcCost) -> int:
+        """Convert an arc's duration and priority penalty into an integer cost.
+
+        Args:
+            encoded: Duration or a duration and non-priority penalty pair.
+
+        Returns:
+            The lexicographically weighted movement cost.
+        """
         if isinstance(encoded, int):
             return encoded
         duration, penalty = encoded

@@ -241,6 +241,21 @@ class FlowRouter:
         flow: int,
         search_pass: str,
     ) -> Schedule:
+        """Decompose flow into a schedule and independently validate it.
+
+        Args:
+            map_data: Map used to validate the schedule.
+            expanded: Network containing the solved flow.
+            flow: Number of delivered drone units to decompose.
+            search_pass: Label identifying the primary or secondary solve.
+
+        Returns:
+            A validated schedule produced by the expanded network.
+
+        Raises:
+            FlowDecompositionError: If the flow cannot be decomposed legally.
+            ScheduleValidationError: If the resulting schedule violates map rules.
+        """
         try:
             schedule = expanded.decompose(flow)
         except FlowDecompositionError:
